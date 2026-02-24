@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IntelliKnow KMS - 智能知识管理系统</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/recharts/umd/Recharts.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        .sidebar-item { transition: all 0.2s; }
+        .sidebar-item:hover { background-color: #f3f4f6; }
+        .sidebar-item.active { background-color: #eff6ff; color: #2563eb; border-right: 3px solid #2563eb; }
+        .card { transition: transform 0.2s, box-shadow 0.2s; }
+        .card:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1); }
+        .btn-primary { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); }
+        .btn-primary:hover { background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); }
+        .status-dot { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .fade-in { animation: fadeIn 0.3s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .loading-spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useEffect, useCallback } = React;
+        const { 
+            LayoutDashboard, BookOpen, Target, MessageSquare, BarChart3, 
+            Settings, Upload, Search, Plus, Trash2, Edit3, Check, X, 
+            MoreVertical, FileText, AlertCircle, CheckCircle, XCircle,
+            Clock, TrendingUp, Users, Database, Bot, Send, ChevronRight,
+            ChevronDown, Filter, Download, RefreshCw, ExternalLink
+        } = lucide;
+        const { 
+            LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
+            XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer 
+        } = Recharts;
+
+        // API Configuration
+        const API_BASE = window.location.origin + '/api/v1';
+        
+        // Colors
+        const COLORS = {
+            primary: '#3b82f6',
+            success: '#10b981',
+            warning: '#f59e0b',
+            danger: '#ef4444',
+            purple: '#8b5cf6',
+            teal: '#14b8a6'
+        };
+
+        // API Helper
+        const api = {
+            async get(endpoint) {
+                const res = await fetch(API_BASE + endpoint);
+                if (!res.ok) throw new Error(await res.text());
+                return res.json();
+            },
+            async post(endpoint, data) {
+                const res = await fetch(API_BASE + endpoint, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                if (!res.ok) throw new Error(await res.text());
+                return res.json();
+            },
+            async put(endpoint, data) {
+                const res = await fetch(API_BASE + endpoint, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                if (!res.ok) throw new Error(await res.text());
+                return res.json();
+            },
+            async delete(endpoint) {
+                const res = await fetch(API_BASE + endpoint, { method: 'DELETE' });
+                if (!res.ok) throw new Error(await res.text());
+                return res.json();
+            }
+        };
+
+        // Toast Notification
+        const Toast = ({ message, type, onClose }) => {
+            useEffect(() => {
+                const timer = setTimeout(onClose, 3000);
+                return () => clearTimeout(timer);
+            }, []);
+
+            const colors = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                warning: 'bg-yellow-500',
+                info: 'bg-blue-500'
+            };
+
+            return (
+                <div className={`fixed top-4 right-4 ${colors[type]} text-white px-6 py-3 rounded-lg shadow-lg z-50 fade-in flex items-center gap-2`}>
+                    {type === 'success' && <CheckCircle size={20} />}
+                    {type === 'error' && <AlertCircle size={20} />}
+                    <span>{message}</span>
+                </div>
+            );
+        };
+
+        // Sidebar Component
+        const Sidebar = ({ activeTab, setActiveTab, collapsed }) => {
+            const menuItems = [
+                { id: 'dashboard', label: '仪表板', icon: LayoutDashboard, color: 'text-gray-600' },
+                { id: 'documents', label: '知识库', icon: BookOpen, color: 'text-green-600' },
+                { id: 'intents', label: '意图空间', icon: Target, color: 'text-purple-600' },
+                { id: 'integrations', label: '前端集成', icon: MessageSquare, color: 'text-blue-600' },
+                { id: 'analytics', label: '分析', icon: BarChart3, color: 'text-orange-600' },
+            ];
+
+            return (
+                <div className={`${collapsed ? 'w-16' : 'w-64'} bg-white border-r border-gray-200 h-screen fixed left-0 top-0 transition-all duration-300 z-40`}>
+                    <div className="p-4 border-b border-gray-200">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl flex items-center justify-center">
+                                <Database className="text-white" size={20} />
+                            </div>
+                            {!collapsed && (
+                                <div>
+                                    <h1 className="font-bold text-gray-900">IntelliKnow</h1>
+                                    <p className="text-xs text-gray-500">KMS 管理系统</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    <nav className="p-2">
+                        {menuItems.map(item => (
+                            <button
+                                key={item.id}
+                                onClick={() => setActiveTab(item.id)}
+                                className={`sidebar-item w-full flex items-center gap-3 px-3 py-3 rounded-lg mb-1 ${activeTab === item.id ? 'active' : 'text-gray-600'}`}
+                            >
+                                <item.icon size={20} className={activeTab === item.id ? '' : item.color} />
+                                {!collapsed && <span className="font-medium">{item.label}</span>}
+                            </button>
+                        ))}
+                    </nav>
+                </div>
+            );
+        };
+
+        // Dashboard Component
+        const Dashboard = ({ setActiveTab }) => {
+            const [stats, setStats] = useState(null);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                loadStats();
+            }, []);
+
+            const loadStats = async () => {
+                try {
+                    const data = await api.get('/analytics/dashboard');
+                    setStats(data);
+                } catch (err) {
+                    console.error('Failed to load stats:', err);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            if (loading) return <div className="flex justify-center p-12"><RefreshCw className="loading-spinner text-blue-500" size={32} /></div>;
+
+            const dashboard = stats?.dashboard || {};
+
+            const statCards = [
+                { label: '知识库文档', value: dashboard.total_documents || 0, icon: BookOpen, color: 'bg-green-500', link: 'documents' },
+                { label: '今日查询', value: dashboard.total_queries_today || 0, icon: MessageSquare, color: 'bg-blue-500', link: 'analytics' },
+                { label: '本周查询', value: dashboard.total_queries_week || 0, icon: TrendingUp, color: 'bg-purple-500', link: 'analytics' },
+                { label: '平均响应时间', value: `${dashboard.avg_response_time_ms || 0}ms`, icon: Clock, color: 'bg-orange-500', link: 'analytics' },
+                { label: '分类准确率', value: `${dashboard.classification_accuracy || 0}%`, icon: Target, color: 'bg-teal-500', link: 'intents' },
+                { label: '活跃集成', value: dashboard.active_integrations || 0, icon: Bot, color: 'bg-pink-500', link: 'integrations' },
+            ];
+
+            return (
+                <div className="fade-in">
+                    <div className="mb-6">
+                        <h2 className="text-2xl font-bold text-gray-900">仪表板</h2>
+                        <p className="text-gray-500">欢迎使用 IntelliKnow KMS 智能知识管理系统</p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
+                        {statCards.map((card, idx) => (
+                            <div key={idx} onClick={() => setActiveTab(card.link)} className="card bg-white rounded-xl p-6 border border-gray-100 cursor-pointer">
+                                <div className="flex items-start justify-between">
+                                    <div>
+                                        <p className="text-gray-500 text-sm mb-1">{card.label}</p>
+                                        <p className="text-3xl font-bold text-gray-900">{card.value}</p>
+                                    </div>
+                                    <div className={`${card.color} p-3 rounded-lg`}>
+                                        <card.icon className="text-white" size={24} />
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div className="bg-white rounded-xl p-6 border border-gray-100">
+                            <h3 className="font-semibold text-gray-900 mb-4">意图分布</h3>
+                            {stats?.intent_distribution?.length > 0 ? (
+                                <ResponsiveContainer width="100%" height={250}>
+                                    <PieChart>
+                                        <Pie
+                                            data={stats.intent_distribution}
+                                            cx="50%"
+                                            cy="50%"
+                                            innerRadius={60}
+                                            outerRadius={80}
+                                            paddingAngle={5}
+                                            dataKey="query_count"
+                                            nameKey="intent_name"
+                                        >
+                                            {stats.intent_distribution.map((entry, index) => (
+                                                <Cell key={`cell-${index}`} fill={[COLORS.primary, COLORS.success, COLORS.warning, COLORS.purple, COLORS.teal][index % 5]} />
+                                            ))}
+                                        </Pie>
+                                        <Tooltip />
+                                        <Legend />
+                                    </PieChart>
+                                </ResponsiveContainer>
+                            ) : (
+                                <div className="text-center py-12 text-gray-400">
+                                    <Target size={48} className="mx-auto mb-2 opacity-50" />
+                                    <p>暂无数据</p>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="bg-white rounded-xl p-6 border border-gray-100">
+                            <h3 className="font-semibold text-gray-900 mb-4">查询来源分布</h3>
+                            {stats?.source_distribution?.length > 0 ? (
+                                <ResponsiveContainer width="100%" height={250}>
+                                    <BarChart data={stats.source_distribution}>
+                                        <CartesianGrid strokeDasharray="3 3" />
+                                        <XAxis dataKey="source" />
+                                        <YAxis />
+                                        <Tooltip />
+                                        <Bar dataKey="query_count" fill={COLORS.primary} radius={[4, 4, 0, 0]} />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            ) : (
+                                <div className="text-center py-12 text-gray-400">
+                                    <BarChart3 size={48} className="mx-auto mb-2 opacity-50" />
+                                    <p>暂无数据</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="mt-6 bg-white rounded-xl p-6 border border-gray-100">
+                        <h3 className="font-semibold text-gray-900 mb-4">最近查询</h3>
+                        {stats?.recent_queries?.length > 0 ? (
+                            <div className="overflow-x-auto">
+                                <table className="w-full">
+                                    <thead>
+                                        <tr className="border-b border-gray-100">
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-500">查询内容</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-500">来源</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-500">意图空间</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-500">置信度</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-500">时间</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {stats.recent_queries.slice(0, 5).map((query, idx) => (
+                                            <tr key={idx} className="border-b border-gray-50 hover:bg-gray-50">
+                                                <td className="py-3 px-4 text-sm text-gray-900 max-w-xs truncate">{query.query_text}</td>
+                                                <td className="py-3 px-4 text-sm text-gray-600">
+                                                    <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 rounded-full text-xs">
+                                                        {query.source}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 px-4 text-sm text-gray-600">{query.intent_space_name || '通用'}</td>
+                                                <td className="py-3 px-4 text-sm">
+                                                    <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs ${
+                                                        (query.classification_confidence || 0) >= 0.7 ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700'
+                                                    }`}>
+                                                        {((query.classification_confidence || 0) * 100).toFixed(0)}%
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 px-4 text-sm text-gray-500">{new Date(query.created_at).toLocaleString()}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        ) : (
+                            <div className="text-center py-8 text-gray-400">
+                                <Clock size={48} className="mx-auto mb-2 opacity-50" />
+                                <p>暂无查询记录</p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // Documents Component
+        const Documents = ({ showToast }) => {
+            const [documents, setDocuments] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [uploading, setUploading] = useState(false);
+            const [searchTerm, setSearchTerm] = useState('');
+            const [statusFilter, setStatusFilter] = useState('');
+            const [intentSpaces, setIntentSpaces] = useState([]);
+
+            useEffect(() => {
+                loadDocuments();
+                loadIntentSpaces();
+            }, []);
+
+            const loadDocuments = async () => {
+                try {
+                    const data = await api.get('/documents');
+                    setDocuments(data.items || []);
+                } catch (err) {
+                    showToast('加载文档失败', 'error');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const loadIntentSpaces = async () => {
+                try {
+                    const data = await api.get('/intent-spaces');
+                    setIntentSpaces(data || []);
+                } catch (err) {
+                    console.error('Failed to load intent spaces:', err);
+                }
+            };
+
+            const handleUpload = async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                setUploading(true);
+                const formData = new FormData();
+                formData.append('file', file);
+
+                try {
+                    const res = await fetch(API_BASE + '/documents/upload', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    if (!res.ok) throw new Error(await res.text());
+                    showToast('文档上传成功', 'success');
+                    loadDocuments();
+                } catch (err) {
+                    showToast('上传失败: ' + err.message, 'error');
+                } finally {
+                    setUploading(false);
+                }
+            };
+
+            const handleDelete = async (id) => {
+                if (!confirm('确定要删除此文档吗？')) return;
+                try {
+                    await api.delete(`/documents/${id}`);
+                    showToast('文档已删除', 'success');
+                    loadDocuments();
+                } catch (err) {
+                    showToast('删除失败', 'error');
+                }
+            };
+
+            const filteredDocs = documents.filter(doc => {
+                const matchesSearch = doc.name.toLowerCase().includes(searchTerm.toLowerCase());
+                const matchesStatus = !statusFilter || doc.status === statusFilter;
+                return matchesSearch && matchesStatus;
+            });
+
+            const getStatusBadge = (status) => {
+                const styles = {
+                    pending: 'bg-yellow-100 text-yellow-700',
+                    processing: 'bg-blue-100 text-blue-700',
+                    completed: 'bg-green-100 text-green-700',
+                    error: 'bg-red-100 text-red-700'
+                };
+                const labels = {
+                    pending: '待处理',
+                    processing: '处理中',
+                    completed: '已完成',
+                    error: '错误'
+                };
+                return (
+                    <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs ${styles[status] || styles.pending}`}>
+                        {status === 'processing' && <RefreshCw size={12} className="loading-spinner" />}
+                        {labels[status] || status}
+                    </span>
+                );
+            };
+
+            return (
+                <div className="fade-in">
+                    <div className="flex justify-between items-center mb-6">
+                        <div>
+                            <h2 className="text-2xl font-bold text-gray-900">知识库管理</h2>
+                            <p className="text-gray-500">上传和管理知识库文档</p>
+                        </div>
+                        <label className="btn-primary text-white px-4 py-2 rounded-lg flex items-center gap-2 cursor-pointer hover:shadow-lg transition-shadow">
+                            <Upload size={20} />
+                            <span>上传文档</span>
+                            <input type="file" className="hidden" onChange={handleUpload} accept=".pdf,.docx,.doc,.xlsx,.xls,.txt" />
+                        </label>
+                    </div>
+
+                    <div className="bg-white rounded-xl border border-gray-100 mb-6">
+                        <div className="p-4 border-b border-gray-100 flex flex-wrap gap-4">
+                            <div className="flex-1 min-w-[200px] relative">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+                                <input
+                                    type="text"
+                                    placeholder="搜索文档..."
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                    className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                            </div>
+                            <select
+                                value={statusFilter}
+                                onChange={(e) => setStatusFilter(e.target.value)}
+                                className="px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            >
+                                <option value="">所有状态</option>
+                                <option value="pending">待处理</option>
+                                <option value="processing">处理中</option>
+                                <option value="completed">已完成</option>
+                                <option value="error">错误</option>
+                            </select>
+                        </div>
+
+                        {loading ? (
+                            <div className="flex justify-center p-12">
+                                <RefreshCw className="loading-spinner text-blue-500" size={32} />
+                            </div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full">
+                                    <thead>
+                                        <tr className="bg-gray-50">
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">文档名称</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">格式</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">大小</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">状态</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">意图空间</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">上传时间</th>
+                                            <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {filteredDocs.map((doc) => (
+                                            <tr key={doc.id} className="border-b border-gray-50 hover:bg-gray-50">
+                                                <td className="py-3 px-4">
+                                                    <div className="flex items-center gap-3">
+                                                        <FileText size={18} className="text-gray-400" />
+                                                        <span className="font-medium text-gray-900">{doc.name}</span>
+                                                    </div>
+                                                </td>
+                                                <td className="py-3 px-4 text-sm text-gray-600 uppercase">{doc.file_type}</td>
+                                                <td className="py-3 px-4 text-sm text-gray-600">{(doc.file_size / 1024).toFixed(1)} KB</td>
+                                                <td className="py-3 px-4">{getStatusBadge(doc.status)}</td>
+                                                <td className="py-3 px-4 text-sm text-gray-600">
+                                                    {intentSpaces.find(s => s.id === doc.intent_space_id)?.name || '-'}
+                                                </td>
+                                                <td className="py-3 px-4 text-sm text-gray-500">{new Date(doc.created_at).toLocaleString()}</td>
+                                                <td className="py-3 px-4">
+                                                    <div className="flex items-center gap-2">
+                                                        <button
+                                                            onClick={() => handleDelete(doc.id)}
+                                                            className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                                                            title="删除"
+                                                        >
+                                                            <Trash2 size={16} />
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                        {filteredDocs.length === 0 && (
+                                            <tr>
+                                                <td colSpan={7} className="py-12 text-center text-gray-400">
+                                                    <BookOpen size={48} className="mx-auto mb-2 opacity-50" />
+                                                    <p>暂无文档</p>
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // IntentSpaces Component
+        const IntentSpaces = ({ showToast }) => {
+            const [spaces, setSpaces] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [showModal, setShowModal] = useState(false);
+            const [editingSpace, setEditingSpace] = useState(null);
+            const [formData, setFormData] = useState({ name: '', description: '', keywords: '' });
+
+            useEffect(() => {
+                loadSpaces();
+            }, []);
+
+            const loadSpaces = async () => {
+                try {
+                    const data = await api.get('/intent-spaces');
+                    setSpaces(data || []);
+                } catch (err) {
+                    showToast('加载意图空间失败', 'error');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                const payload = {
+                    ...formData,
+                    keywords: formData.keywords.split(',').map(k => k.trim()).filter(k => k)
+                };
+
+                try {
+                    if (editingSpace) {
+                        await api.put(`/intent-spaces/${editingSpace.id}`, payload);
+                        showToast('意图空间已更新', 'success');
+                    } else {
+                        await api.post('/intent-spaces', payload);
+                        showToast('意图空间已创建', 'success');
+                    }
+                    setShowModal(false);
+                    setEditingSpace(null);
+                    setFormData({ name: '', description: '', keywords: '' });
+                    loadSpaces();
+                } catch (err) {
+                    showToast('操作失败: ' + err.message, 'error');
+                }
+            };
+
+            const handleEdit = (space) => {
+                setEditingSpace(space);
+                setFormData({
+                    name: space.name,
+                    description: space.description || '',
+                    keywords: (space.keywords || []).join(', ')
+                });
+                setShowModal(true);
+            };
+
+            const handleDelete = async (id) => {
+                if (!confirm('确定要删除此意图空间吗？')) return;
+                try {
+                    await api.delete(`/intent-spaces/${id}`);
+                    showToast('意图空间已删除', 'success');
+                    loadSpaces();
+                } catch (err) {
+                    showToast('删除失败: ' + err.message, 'error');
+                }
+            };
+
+            return (
+                <div className="fade-in">
+                    <div className="flex justify-between items-center mb-6">
+                        <div>
+                            <h2 className="text-2xl font-bold text-gray-900">意图空间配置</h2>
+                            <p className="text-gray-500">管理查询分类的意图空间</p>
+                        </div>
+                        <button
+                            onClick={() => {
+                                setEditingSpace(null);
+                                setFormData({ name: '', description: '', keywords: '' });
+                                setShowModal(true);
+                            }}
+                            className="btn-primary text-white px-4 py-2 rounded-lg flex items-center gap-2 hover:shadow-lg transition-shadow"
+                        >
+                            <Plus size={20} />
+                            <span>创建意图空间</span>
+                        </button>
+                    </div>
+
+                    {loading ? (
+                        <div className="flex justify-center p-12">
+                            <RefreshCw className="loading-spinner text-blue-500" size={32} />
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {spaces.map((space) => (
+                                <div key={space.id} className="card bg-white rounded-xl p-6 border border-gray-100">
+                                    <div className="flex justify-between items-start mb-4">
+                                        <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center">
+                                            <Target className="text-purple-600" size={24} />
+                                        </div>
+                                        <div className="flex gap-1">
+                                            <button
+                                                onClick={() => handleEdit(space)}
+                                                className="p-2 text-gray-400 hover:text-blue-500 hover:bg-blue-50 rounded-lg transition-colors"
+                                            >
+                                                <Edit3 size={16} />
+                                            </button>
+                                            {!space.is_default && (
+                                                <button
+                                                    onClick={() => handleDelete(space.id)}
+                                                    className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                                                >
+                                                    <Trash2 size={16} />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <h3 className="font-semibold text-gray-900 mb-1">{space.name}</h3>
+                                    <p className="text-sm text-gray-500 mb-4 line-clamp-2">{space.description || '暂无描述'}</p>
+                                    <div className="flex flex-wrap gap-2 mb-4">
+                                        {(space.keywords || []).slice(0, 5).map((kw, idx) => (
+                                            <span key={idx} className="px-2 py-1 bg-purple-50 text-purple-700 text-xs rounded-full">
+                                                {kw}
+                                            </span>
+                                        ))}
+                                        {(space.keywords || []).length > 5 && (
+                                            <span className="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">
+                                                +{(space.keywords || []).length - 5}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center justify-between text-sm text-gray-500 pt-4 border-t border-gray-100">
+                                        <span>{space.document_count || 0} 文档</span>
+                                        <span>{space.total_queries || 0} 查询</span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    {showModal && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+                            <div className="bg-white rounded-xl p-6 w-full max-w-md mx-4">
+                                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                                    {editingSpace ? '编辑意图空间' : '创建意图空间'}
+                                </h3>
+                                <form onSubmit={handleSubmit}>
+                                    <div className="mb-4">
+                                        <label className="block text-sm font-medium text-gray-700 mb-1">名称</label>
+                                        <input
+                                            type="text"
+                                            value={formData.name}
+                                            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                            className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            required
+                                        />
+                                    </div>
+                                    <div className="mb-4">
+                                        <label className="block text-sm font-medium text-gray-700 mb-1">描述</label>
+                                        <textarea
+                                            value={formData.description}
+                                            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                                            className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            rows={3}
+                                        />
+                                    </div>
+                                    <div className="mb-6">
+                                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                                            关键词 (用逗号分隔)
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={formData.keywords}
+                                            onChange={(e) => setFormData({ ...formData, keywords: e.target.value })}
+                                            className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            placeholder="例如: 员工, 招聘, 培训"
+                                        />
+                                    </div>
+                                    <div className="flex justify-end gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowModal(false)}
+                                            className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+                                        >
+                                            取消
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            className="btn-primary text-white px-4 py-2 rounded-lg"
+                                        >
+                                            {editingSpace ? '更新' : '创建'}
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // Integrations Component
+        const Integrations = ({ showToast }) => {
+            const [integrations, setIntegrations] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [editingIntegration, setEditingIntegration] = useState(null);
+            const [configData, setConfigData] = useState({});
+
+            useEffect(() => {
+                loadIntegrations();
+            }, []);
+
+            const loadIntegrations = async () => {
+                try {
+                    const data = await api.get('/integrations');
+                    setIntegrations(data || []);
+                } catch (err) {
+                    showToast('加载集成信息失败', 'error');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleTest = async (id) => {
+                try {
+                    const result = await api.post(`/integrations/${id}/test`);
+                    if (result.success) {
+                        showToast('连接测试成功', 'success');
+                    } else {
+                        showToast('连接测试失败: ' + result.message, 'error');
+                    }
+                    loadIntegrations();
+                } catch (err) {
+                    showToast('测试失败: ' + err.message, 'error');
+                }
+            };
+
+            const handleSaveConfig = async (id) => {
+                try {
+                    await api.put(`/integrations/${id}`, { config: configData });
+                    showToast('配置已保存', 'success');
+                    setEditingIntegration(null);
+                    loadIntegrations();
+                } catch (err) {
+                    showToast('保存失败: ' + err.message, 'error');
+                }
+            };
+
+            const getIntegrationIcon = (name) => {
+                const icons = {
+                    telegram: <Bot size={24} className="text-blue-500" />,
+                    teams: <MessageSquare size={24} className="text-purple-500" />,
+                    web: <ExternalLink size={24} className="text-green-500" />
+                };
+                return icons[name] || <Bot size={24} className="text-gray-500" />;
+            };
+
+            return (
+                <div className="fade-in">
+                    <div className="mb-6">
+                        <h2 className="text-2xl font-bold text-gray-900">前端集成</h2>
+                        <p className="text-gray-500">配置和管理前端通信工具集成</p>
+                    </div>
+
+                    {loading ? (
+                        <div className="flex justify-center p-12">
+                            <RefreshCw className="loading-spinner text-blue-500" size={32} />
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {integrations.map((integration) => (
+                                <div key={integration.id} className="card bg-white rounded-xl p-6 border border-gray-100">
+                                    <div className="flex justify-between items-start mb-4">
+                                        <div className="w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center">
+                                            {getIntegrationIcon(integration.name)}
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <span className={`w-2 h-2 rounded-full status-dot ${
+                                                integration.is_connected ? 'bg-green-500' : 'bg-red-500'
+                                            }`} />
+                                            <span className={`text-sm ${
+                                                integration.is_connected ? 'text-green-600' : 'text-red-600'
+                                            }`}>
+                                                {integration.is_connected ? '已连接' : '未连接'}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <h3 className="font-semibold text-gray-900 mb-1">{integration.display_name}</h3>
+                                    <p className="text-sm text-gray-500 mb-4">
+                                        {integration.name === 'telegram' && '通过 Telegram Bot 接收和回复用户查询'}
+                                        {integration.name === 'teams' && '通过 Microsoft Teams Bot 接收和回复用户查询'}
+                                        {integration.name === 'web' && 'Web 界面集成'}
+                                    </p>
+                                    <div className="text-sm text-gray-500 mb-4">
+                                        <div className="flex justify-between py-1">
+                                            <span>总消息数:</span>
+                                            <span className="font-medium">{integration.total_messages}</span>
+                                        </div>
+                                        <div className="flex justify-between py-1">
+                                            <span>成功响应:</span>
+                                            <span className="font-medium">{integration.successful_responses}</span>
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-2">
+                                        <button
+                                            onClick={() => handleTest(integration.id)}
+                                            className="flex-1 px-3 py-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors text-sm font-medium"
+                                        >
+                                            测试连接
+                                        </button>
+                                        <button
+                                            onClick={() => {
+                                                setEditingIntegration(integration);
+                                                setConfigData(integration.config || {});
+                                            }}
+                                            className="px-3 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors"
+                                        >
+                                            <Settings size={16} />
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    {editingIntegration && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+                            <div className="bg-white rounded-xl p-6 w-full max-w-md mx-4">
+                                <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                                    配置 {editingIntegration.display_name}
+                                </h3>
+                                {editingIntegration.name === 'telegram' && (
+                                    <div className="space-y-4">
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">Bot Token</label>
+                                            <input
+                                                type="password"
+                                                value={configData.bot_token || ''}
+                                                onChange={(e) => setConfigData({ ...configData, bot_token: e.target.value })}
+                                                className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                                placeholder="输入 Telegram Bot Token"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                                {editingIntegration.name === 'teams' && (
+                                    <div className="space-y-4">
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">App ID</label>
+                                            <input
+                                                type="text"
+                                                value={configData.app_id || ''}
+                                                onChange={(e) => setConfigData({ ...configData, app_id: e.target.value })}
+                                                className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                                placeholder="输入 Teams App ID"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-1">App Password</label>
+                                            <input
+                                                type="password"
+                                                value={configData.app_password || ''}
+                                                onChange={(e) => setConfigData({ ...configData, app_password: e.target.value })}
+                                                className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                                placeholder="输入 Teams App Password"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                                <div className="flex justify-end gap-3 mt-6">
+                                    <button
+                                        onClick={() => setEditingIntegration(null)}
+                                        className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+                                    >
+                                        取消
+                                    </button>
+                                    <button
+                                        onClick={() => handleSaveConfig(editingIntegration.id)}
+                                        className="btn-primary text-white px-4 py-2 rounded-lg"
+                                    >
+                                        保存
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // Analytics Component
+        const Analytics = () => {
+            const [timeSeries, setTimeSeries] = useState(null);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                loadTimeSeries();
+            }, []);
+
+            const loadTimeSeries = async () => {
+                try {
+                    const data = await api.get('/analytics/time-series?days=30');
+                    setTimeSeries(data);
+                } catch (err) {
+                    console.error('Failed to load time series:', err);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="fade-in">
+                    <div className="mb-6">
+                        <h2 className="text-2xl font-bold text-gray-900">分析报表</h2>
+                        <p className="text-gray-500">查看系统使用情况和趋势分析</p>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div className="bg-white rounded-xl p-6 border border-gray-100">
+                            <h3 className="font-semibold text-gray-900 mb-4">查询趋势 (30天)</h3>
+                            {loading ? (
+                                <div className="flex justify-center py-12">
+                                    <RefreshCw className="loading-spinner text-blue-500" size={32} />
+                                </div>
+                            ) : timeSeries?.queries?.length > 0 ? (
+                                <ResponsiveContainer width="100%" height={300}>
+                                    <LineChart data={timeSeries.queries}>
+                                        <CartesianGrid strokeDasharray="3 3" />
+                                        <XAxis dataKey="date" tickFormatter={(d) => d.slice(5)} />
+                                        <YAxis />
+                                        <Tooltip />
+                                        <Line type="monotone" dataKey="value" stroke={COLORS.primary} strokeWidth={2} />
+                                    </LineChart>
+                                </ResponsiveContainer>
+                            ) : (
+                                <div className="text-center py-12 text-gray-400">
+                                    <TrendingUp size={48} className="mx-auto mb-2 opacity-50" />
+                                    <p>暂无数据</p>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="bg-white rounded-xl p-6 border border-gray-100">
+                            <h3 className="font-semibold text-gray-900 mb-4">文档上传趋势 (30天)</h3>
+                            {loading ? (
+                                <div className="flex justify-center py-12">
+                                    <RefreshCw className="loading-spinner text-blue-500" size={32} />
+                                </div>
+                            ) : timeSeries?.documents?.length > 0 ? (
+                                <ResponsiveContainer width="100%" height={300}>
+                                    <BarChart data={timeSeries.documents}>
+                                        <CartesianGrid strokeDasharray="3 3" />
+                                        <XAxis dataKey="date" tickFormatter={(d) => d.slice(5)} />
+                                        <YAxis />
+                                        <Tooltip />
+                                        <Bar dataKey="value" fill={COLORS.success} radius={[4, 4, 0, 0]} />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            ) : (
+                                <div className="text-center py-12 text-gray-400">
+                                    <BookOpen size={48} className="mx-auto mb-2 opacity-50" />
+                                    <p>暂无数据</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // Main App Component
+        const App = () => {
+            const [activeTab, setActiveTab] = useState('dashboard');
+            const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+            const [toast, setToast] = useState(null);
+
+            const showToast = (message, type = 'info') => {
+                setToast({ message, type });
+            };
+
+            const renderContent = () => {
+                switch (activeTab) {
+                    case 'dashboard':
+                        return <Dashboard setActiveTab={setActiveTab} />;
+                    case 'documents':
+                        return <Documents showToast={showToast} />;
+                    case 'intents':
+                        return <IntentSpaces showToast={showToast} />;
+                    case 'integrations':
+                        return <Integrations showToast={showToast} />;
+                    case 'analytics':
+                        return <Analytics />;
+                    default:
+                        return <Dashboard setActiveTab={setActiveTab} />;
+                }
+            };
+
+            return (
+                <div className="min-h-screen bg-gray-50">
+                    <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} collapsed={sidebarCollapsed} />
+                    <div className={`transition-all duration-300 ${sidebarCollapsed ? 'ml-16' : 'ml-64'}`}>
+                        <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
+                            <div className="flex items-center justify-between px-6 py-4">
+                                <button
+                                    onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                                    className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
+                                >
+                                    <ChevronRight size={20} className={`transform transition-transform ${sidebarCollapsed ? 'rotate-180' : ''}`} />
+                                </button>
+                                <div className="flex items-center gap-4">
+                                    <span className="text-sm text-gray-500">IntelliKnow KMS v1.0</span>
+                                    <div className="w-8 h-8 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center">
+                                        <span className="text-white text-sm font-medium">A</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </header>
+                        <main className="p-6">
+                            {renderContent()}
+                        </main>
+                    </div>
+                    {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+                </div>
+            );
+        };
+
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // Render app
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
